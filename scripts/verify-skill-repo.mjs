@@ -6,7 +6,7 @@ import { inspectIndex } from './index-health.mjs';
 import { inspectRepositoryBoundary, inspectSkillDescription, inspectSkillReferences } from './skill-integrity.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const releaseVersion = '0.4.18';
+const releaseVersion = '0.4.19';
 const failures = [];
 const check = (condition, message) => {
   if (!condition) failures.push(message);
