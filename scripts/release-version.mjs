@@ -106,7 +106,7 @@ export function prepareReleaseMetadata(metadata, version, notes, date) {
   const readme = updateReadmeHistory(metadata.readme, version, date);
   const formattedNotes = formatReleaseNotes(notes);
   const section = `## ${version} - ${date}\n\n${formattedNotes}\n\n`;
-  const releaseDocument = `# v${version} 发布介绍\n\n发布日期：${date} · 版本线：${metadata.version} -> ${version}\n\n## 主要变更\n\n${formattedNotes}\n\n`;
+  const releaseDocument = `# v${version} 发布介绍\n\n发布日期：${date} · 版本线：${metadata.version} -> ${version}\n\n## 主要变更\n\n${formattedNotes}\n`;
   return {
     [RELEASE_FILES.claudePlugin]: `${JSON.stringify({ ...metadata.claudePlugin, version }, null, 2)}\n`,
     [RELEASE_FILES.codexPlugin]: `${JSON.stringify({ ...metadata.codexPlugin, version }, null, 2)}\n`,
