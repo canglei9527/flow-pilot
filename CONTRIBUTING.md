@@ -11,9 +11,9 @@
 ## 修改 Skill
 
 - 保持 frontmatter 的 `name` 与目录名一致。
-- frontmatter 保留 `name`、`description` 和发布工具管理的 `version`；本仓库兼容的可选字段以 `scripts/skill-frontmatter.mjs` 为准（包括已有 `when_to_use`）。`description` 使用双引号包裹。通用 Skill 校验器可能使用不同的字段白名单，应记录格式兼容差异，不擅自移除发布字段。
+- frontmatter 使用顶层 `name` 和 `description`。在 `metadata` 下用两空格缩进保存 `version` 和 `when_to_use`，值使用双引号。发布工具管理 `metadata.version`，仓库采用的 YAML 子集见 `scripts/skill-frontmatter.mjs`。
 - `description` 要同时说明触发场景和 Skill 要完成的工作；不要只写抽象口号。
-- 触发词优先放在 `description` 的前 249 字符：这是历史客户端观测形成的兼容预算，不是所有客户端的固定截断协议，也不证明实际触发率。把中英文触发词、续作信号与反向路由前置，`node scripts/verify-skill-repo.mjs` 会检查这一预算。
+- 在 `description` 的前 249 个字符内写清主要中英文用途和分流边界，维护者还要说明续作。仓库校验按同义词组检查这项历史兼容预算。用 `evals/` 的场景验证实际触发，遇到合理的新表述时补充对应词组和回归样例。
 - 需求流程只编辑 `skills/shared/requirements-dialogue.md`，再运行 `node scripts/sync-skill-references.mjs --write` 同步到两个 Skill 的本地参考。运行时不得依赖兄弟 Skill 或仓库根文件；校验器会递归检查引用，并拒绝副本漂移。
 - 正文优先写执行顺序和决策边界，具体表格和长模板放到 `references/`。
 - 每个 Skill 必须可单独安装，引用只指向自身目录内的 `references/`，不跨 Skill 取文件。
@@ -29,10 +29,11 @@
 ```bash
 node --test scripts/tests/index-health.test.mjs scripts/tests/skill-frontmatter.test.mjs scripts/tests/release.test.mjs scripts/tests/skill-integrity.test.mjs
 node scripts/verify-skill-repo.mjs
+node scripts/sync-skill-references.mjs --check
 git diff --check
 ```
 
-然后用 `evals/` 的提示在实际支持 Skill 的客户端中进行人工评估，检查：是否触发、是否先读取局部上下文、是否保护未提交修改、是否验证并记录结果。
+用 `evals/` 核对受影响的正向和反向场景。客户端评估记录版本、实际加载的 Skill、读取与写入范围、授权和验收证据。只对照文本推演时标记为静态人工评估。
 
 如果验证失败，修正后再次运行。不要在提交信息或 README 中把“未运行”写成“通过”。
 

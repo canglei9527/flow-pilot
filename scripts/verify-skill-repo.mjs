@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSkillDocument } from './skill-frontmatter.mjs';
 import { inspectIndex } from './index-health.mjs';
-import { inspectRepositoryBoundary, inspectSkillReferences } from './skill-integrity.mjs';
+import { inspectRepositoryBoundary, inspectSkillDescription, inspectSkillReferences } from './skill-integrity.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const releaseVersion = '0.4.18';
@@ -73,23 +73,28 @@ const required = [
 for (const file of required) check(existsSync(join(root, file)), `missing ${file}`);
 
 const skillNames = ['ai-project-maintainer', 'ai-project-bootstrapper'];
-const skillDocuments = new Map();
+let bootstrapperBody = '';
 for (const name of skillNames) {
   const skillRoot = join(root, 'skills', name);
   const skillPath = join(skillRoot, 'SKILL.md');
+  const prefix = `skills/${name}/`;
+  const entryReferences = required
+    .filter((file) => file.startsWith(`${prefix}references/`))
+    .map((file) => file.slice(prefix.length));
   if (!existsSync(skillPath)) continue;
 
   const text = readFileSync(skillPath, 'utf8');
   try {
-    const document = parseSkillDocument(text);
-    skillDocuments.set(name, { ...document, text });
+    const document = parseSkillDocument(text, { allowLegacy: false });
+    if (name === 'ai-project-bootstrapper') bootstrapperBody = document.body;
     check(document.metadata.name === name, `${name}: frontmatter name mismatch`);
     check(document.metadata.version === releaseVersion, `${name}: frontmatter version mismatch`);
     check(document.metadata.description.length <= 1000, `${name}: description exceeds 1000 characters`);
+    failures.push(...inspectSkillDescription(name, document.metadata.description));
     check(document.body.length <= 14000, `${name}: SKILL.md body exceeds 14000 characters`);
     check(text.split(/\r?\n/).length <= 200, `${name}: SKILL.md exceeds 200 lines`);
 
-    failures.push(...inspectSkillReferences(skillRoot).map((message) => `${name}: ${message}`));
+    failures.push(...inspectSkillReferences(skillRoot, entryReferences).map((message) => `${name}: ${message}`));
   } catch (error) {
     failures.push(`${name}: invalid frontmatter (${error.message})`);
   }
@@ -130,95 +135,29 @@ check(readme.includes('skills/ai-project-maintainer/SKILL.md'), 'README canonica
 check(installation.includes('--skill ai-project-maintainer'), 'single-skill install guidance missing');
 check(installation.includes('npx skills add . --list'), 'local discovery verification missing');
 
-const maintainer = skillDocuments.get('ai-project-maintainer')?.text ?? '';
-const maintainerDescription = skillDocuments.get('ai-project-maintainer')?.metadata.description ?? '';
-const bootstrapper = skillDocuments.get('ai-project-bootstrapper')?.text ?? '';
-const fastPath = readRequired('skills/ai-project-maintainer/references/fast-path.md') ?? '';
-const documentationMigration = readRequired('skills/ai-project-maintainer/references/documentation-migration.md') ?? '';
-const structuralChange = readRequired('skills/ai-project-maintainer/references/structural-change.md') ?? '';
-const maintainerSafety = readRequired('skills/ai-project-maintainer/references/verification-and-safety.md') ?? '';
 const sharedRequirements = readRequired('skills/shared/requirements-dialogue.md') ?? '';
 for (const name of skillNames) {
   const copy = readRequired(`skills/${name}/references/requirements-dialogue.md`);
   check(copy?.replaceAll('\r\n', '\n') === sharedRequirements.replaceAll('\r\n', '\n'),
     `${name}: requirements copy missing or out of sync; run node scripts/sync-skill-references.mjs --write`);
 }
-const bootstrapWorkflow = readRequired('skills/ai-project-bootstrapper/references/workflow.md') ?? '';
-const navigation = readRequired('skills/ai-project-bootstrapper/references/navigation-and-budgets.md') ?? '';
-const bootstrapExceptions = readRequired('skills/ai-project-bootstrapper/references/verification-and-exceptions.md') ?? '';
+// Check the selection column of the same table used by the bootstrapper.
+// The expectations for natural-language execution live in evals/.
+const tierRows = [...bootstrapperBody.matchAll(/^\|[ \t]*`(MICRO|STANDARD|DURABLE)`[ \t]*\|([^|\r\n]+)\|/gm)];
+for (const tier of ['MICRO', 'STANDARD', 'DURABLE']) {
+  const rows = tierRows.filter(([, label]) => label === tier);
+  const selection = tier === 'DURABLE' ? '默认' : '需明确要求';
+  check(rows.length === 1 && rows[0][2].trim() === selection,
+    `bootstrapper tier table must have one ${tier} row with selection ${selection}`);
+}
+
 const evals = readRequired('evals/prompts.md') ?? '';
-
-check(maintainerDescription.includes('现有产品行为') && maintainerDescription.includes('期望行为') && maintainerDescription.includes('修复'), 'maintainer natural-language bug trigger coverage missing');
-check(maintainerDescription.includes('刷新后又出现') && maintainerDescription.includes('无需项目名'), 'maintainer short Chinese bug trigger coverage missing');
-check(maintainerDescription.includes('继续') && maintainerDescription.includes('未完成') && maintainerDescription.includes('收尾'), 'maintainer continuation trigger coverage missing');
-
-// Keep discovery cues within the historically observed compatibility budget.
-// This is a repository regression guard, not a universal client rendering contract.
-const descriptionWindow = 249;
-const bootstrapperDescription = skillDocuments.get('ai-project-bootstrapper')?.metadata.description ?? '';
-const withinWindow = (description, phrase) => {
-  const index = description.indexOf(phrase);
-  return index >= 0 && index + phrase.length <= descriptionWindow;
-};
-const maintainerVisible = ['修复', '排查', '异常', '报错', '回归', '刷新后又出现', '修复这个BUG', '现有产品行为', '期望行为', '继续', '未完成', '收尾', '验证', '归档', '维护文档', '无需项目名', 'bug', 'fix', 'review', 'diagnose', 'regression'];
-const bootstrapperVisible = ['创建', '新建', '开发', '搭建', '从零开始', '独立项目', '初始化新目录', '空目录', '无需项目名或文件路径', 'create', 'build', 'scaffold', 'initialize', 'standalone', 'from scratch', 'ai-project-maintainer'];
-const hiddenMaintainer = maintainerVisible.filter((phrase) => !withinWindow(maintainerDescription, phrase));
-const hiddenBootstrapper = bootstrapperVisible.filter((phrase) => !withinWindow(bootstrapperDescription, phrase));
-check(hiddenMaintainer.length === 0, `maintainer trigger phrases fall outside the ${descriptionWindow}-char client window: ${hiddenMaintainer.join('、')}`);
-check(hiddenBootstrapper.length === 0, `bootstrapper trigger phrases fall outside the ${descriptionWindow}-char client window: ${hiddenBootstrapper.join('、')}`);
-check(maintainer.includes('READ_ONLY') && maintainer.includes('NORMAL_CHANGE') && maintainer.includes('STRUCTURAL_CHANGE'), 'maintainer operation paths missing');
-check(maintainer.includes('EXTERNAL_ACTION') && maintainer.includes('does not authorize writing'), 'maintainer authorization boundary missing');
-check(maintainer.includes('fast-path.md') && maintainer.includes('structural-change.md') && maintainer.includes('verification-and-safety.md') && maintainer.includes('documentation-migration.md'), 'maintainer direct reference routing missing');
-check(maintainer.includes('requirements-dialogue.md') && sharedRequirements.includes('开始需求问卷') && sharedRequirements.includes('完全不问，直接执行'), 'maintainer requirements dialogue routing missing');
-check(fastPath.includes('50 search hits') && fastPath.includes('12 candidate files') && fastPath.includes('one dependency hop'), 'maintainer search limits missing');
-check(maintainer.includes('规范实现文件') && maintainer.includes('流程停止点') && maintainer.includes('修改文件列表') && maintainer.includes('验证结果'), 'maintainer bounded investigation report contract missing');
-check(maintainer.includes('已触发 ai-project-maintainer') &&
-  maintainer.includes('首次面向用户的工作更新') &&
-  maintainer.includes('只有实际加载本 Skill 后才能使用该确认语句'),
-  'maintainer trigger acknowledgement rule missing');
-check(maintainer.includes('新增或扩展功能') &&
-  maintainer.includes('必须同步更新相关架构文档') &&
-  maintainer.includes('界面') &&
-  maintainer.includes('ARCHITECTURE.md') &&
-  maintainer.includes('ai-context/INDEX.md'),
-  'maintainer feature architecture update rule missing');
-check(fastPath.includes('新增或扩展功能必须同步更新') &&
-  fastPath.includes('纯样式调整') &&
-  fastPath.includes('普通 Bug 修复'),
-  'maintainer feature architecture boundary missing');
-check(fastPath.includes('确认根因后停止') && fastPath.includes('仅在跨模块证据下按一跳扩展') && fastPath.includes('最小兼容修改'), 'maintainer bounded investigation stop gate missing');
-check(maintainer.includes('文档整理触发门') &&
-  maintainer.includes('整理维护文档') &&
-  maintainer.includes('全量扫描') &&
-  maintainer.includes('统一 `文档/` 目录') &&
-  maintainer.includes('已有规范文档目录'),
-  'maintainer documentation migration trigger and idempotency rule missing');
-check(documentationMigration.includes('文档整理与迁移') &&
-  documentationMigration.includes('修复 Markdown 链接') &&
-  documentationMigration.includes('迁移前记录 Git 状态') &&
-  documentationMigration.includes('迁移后检查'),
-  'maintainer documentation migration workflow missing');
-check(documentationMigration.includes('后续新增的') && documentationMigration.includes('规范文档目录'), 'maintainer documentation destination rule missing');
-check(documentationMigration.includes('普通 Bug 修复') && documentationMigration.includes('不触发全项目扫描'), 'maintainer documentation scan boundary missing');
-check(fastPath.includes('900 行的目标文件不需要先行重构') || fastPath.includes('A 900-line target does not require a prior refactor'), 'large-file normal-change rule missing');
-check((structuralChange.includes('迁移表') && structuralChange.includes('旧实现已删除')) || (structuralChange.includes('Migration Table') && structuralChange.includes('old implementation is deleted')), 'structural migration ownership rule missing');
-check(maintainerSafety.includes('Do not choose a license') && maintainerSafety.includes('NOT_RUN'), 'maintainer safety and verification status rules missing');
-check(bootstrapper.includes('new or empty project directory') && bootstrapper.includes('existing implementation must be changed'), 'bootstrapper routing/root boundary missing');
-check(bootstrapper.includes('创建') && bootstrapper.includes('从零开始') && bootstrapper.includes('独立项目') && bootstrapper.includes('无需项目名或文件路径'), 'bootstrapper natural-language trigger coverage missing');
-check(bootstrapper.includes('create') && bootstrapper.includes('build') && bootstrapper.includes('scaffold') && bootstrapper.includes('initialize'), 'bootstrapper English trigger coverage missing');
-check(bootstrapper.includes('已有源码') && bootstrapper.includes('修改现有功能') && bootstrapper.includes('修复 Bug') && bootstrapper.includes('转到 `ai-project-maintainer`'), 'bootstrapper existing-project exclusion missing');
-check(bootstrapper.includes('已触发 ai-project-bootstrapper') && bootstrapper.includes('首次面向用户的工作更新'), 'bootstrapper trigger acknowledgement rule missing');
-check(bootstrapper.includes('默认') && bootstrapper.includes('文档/') && bootstrapper.includes('维护文档') && bootstrapper.includes('ARCHITECTURE.md') && bootstrapper.includes('BUG_HISTORY.md'), 'bootstrapper default documentation directory rule missing');
-check(bootstrapper.includes('已有文档目录') && bootstrapper.includes('不重复迁移') && bootstrapper.includes('只整理新增或遗漏'), 'bootstrapper documentation directory compatibility rule missing');
-check(bootstrapper.includes('后续新增') && bootstrapper.includes('直接写入规范文档目录'), 'bootstrapper future documentation destination rule missing');
-check(bootstrapWorkflow.includes('新项目默认建立根 `文档/`') && bootstrapWorkflow.includes('将 `ARCHITECTURE.md`、`BUG_HISTORY.md`、维护记录和发布说明放入其中') && bootstrapWorkflow.includes('不重复迁移'), 'bootstrapper workflow documentation destination missing');
-check(bootstrapper.includes('MICRO') && bootstrapper.includes('STANDARD') && bootstrapper.includes('DURABLE'), 'bootstrapper tier routing missing');
-check(bootstrapper.includes('workflow.md') && bootstrapper.includes('navigation-and-budgets.md') && bootstrapper.includes('verification-and-exceptions.md'), 'bootstrapper direct reference routing missing');
-check(bootstrapper.includes('requirements-dialogue.md') && sharedRequirements.includes('跳过问卷') && sharedRequirements.includes('IDE 的计划模式'), 'bootstrapper requirements dialogue routing missing');
-check((bootstrapWorkflow.includes('不得创建 `AGENTS.md`') && bootstrapWorkflow.includes('用户要求单文件工具时保持单文件')) || (bootstrapWorkflow.includes('Do not create `AGENTS.md`') && bootstrapWorkflow.includes('Keep a requested single-file tool single-file')), 'MICRO workflow guard missing');
-check((navigation.includes('审查阈值') && navigation.includes('严格预算')) || (navigation.includes('Review thresholds') && navigation.includes('Strict budgets')), 'budget review and strict-gate distinction missing');
-check(bootstrapExceptions.includes('NOT_AVAILABLE'), 'bootstrapper exception and real-time verification rules missing');
-check(evals.includes('独立程序需求的分流') && evals.includes('现有项目证据的维护分流') && evals.includes('意图不明确时只问一次'), 'routing evaluation prompts missing');
+const caseIds = new Set();
+for (const [, id] of evals.matchAll(/^##[ \t]+([1-9]\d*[A-Z]?)\.[ \t]+/gm)) {
+  check(!caseIds.has(id), `duplicate evaluation case ID: ${id}`);
+  caseIds.add(id);
+}
+check(caseIds.size > 0, 'evaluation prompts have no case IDs');
 
 const repositoryIndexHealth = inspectIndex(root, {
   currentDate: new Date('2026-08-27T00:00:00Z')
@@ -248,4 +187,6 @@ if (failures.length) {
   console.log('PASS runtime context budgets: description <= 1000 chars, body <= 14000 chars, SKILL.md <= 200 lines');
   console.log(`PASS ${required.length} required repository files and plugin version ${releaseVersion}`);
   console.log('PASS references, examples, license, and repository boundaries checked');
+  console.log('PASS bootstrapper tier selection table and unique evaluation case IDs');
+  console.log('PASS bilingual discovery cues and routing boundaries in Skill descriptions');
 }

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { applyReleaseMetadata, parseVersion, prepareReleaseMetadata, readReleaseMetadata } from '../release-version.mjs';
+import { parseSkillDocument } from '../skill-frontmatter.mjs';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const skillNames = ['ai-project-maintainer', 'ai-project-bootstrapper'];
@@ -51,6 +53,18 @@ function write(root, path, text) {
 test('clean source archive passes repository verification', (t) => {
   const result = verify(fixture(t));
   assert.equal(result.status, 0, result.output);
+});
+
+test('release metadata updates the Skills and still passes repository verification', async (t) => {
+  const root = fixture(t);
+  const metadata = await readReleaseMetadata(root);
+  const [major, minor, patch] = parseVersion(metadata.version).parts;
+  const next = `${major}.${minor}.${patch + 1}`;
+  await applyReleaseMetadata(root, prepareReleaseMetadata(metadata, next, 'Release fixture', '2026-12-10'));
+
+  const result = verify(root);
+  assert.equal(result.status, 0, result.output);
+  assert.equal((await readReleaseMetadata(root)).version, next);
 });
 
 test('ignored local sessions are preserved but force-added sessions are rejected', (t) => {
@@ -134,11 +148,111 @@ test('version drift is rejected even when both Skills agree with each other', (t
   const root = fixture(t);
   for (const name of skillNames) {
     const path = `skills/${name}/SKILL.md`;
-    write(root, path, readFileSync(join(root, path), 'utf8').replace(/^version:.*$/m, 'version: "99.0.0"'));
+    write(root, path, readFileSync(join(root, path), 'utf8').replace(/^  version:[^\r\n]*/m, '  version: "99.0.0"'));
   }
   const result = verify(root);
   assert.equal(result.status, 1);
   for (const name of skillNames) assert.ok(result.output.includes(`${name}: frontmatter version mismatch`));
+});
+
+test('rephrasing Skill instructions does not fail repository integrity checks', (t) => {
+  const root = fixture(t);
+  const path = 'skills/ai-project-maintainer/SKILL.md';
+  const original = readFileSync(join(root, path), 'utf8');
+  // Keep the real header and links. The test owns its prose, so editing the live
+  // introduction cannot break the fixture before the verifier even runs.
+  const { body } = parseSkillDocument(original);
+  const header = original.slice(0, original.length - body.length);
+  const links = body.split(/\r?\n/).filter(line => line.includes('](references/'));
+  write(root, path, [
+    header,
+    '# AI 项目维护者',
+    '首次报告进度时给出“已触发 ai-project-maintainer”和当前路径。',
+    '按用户意图选择 READ_ONLY、NORMAL_CHANGE 或 STRUCTURAL_CHANGE，外部动作单独核对授权。',
+    ...links
+  ].join('\n'));
+  const result = verify(root);
+  assert.equal(result.status, 0, result.output);
+});
+
+function setDescription(root, name, description) {
+  const path = `skills/${name}/SKILL.md`;
+  const original = readFileSync(join(root, path), 'utf8');
+  const changed = original.replace(/^description:[^\r\n]*/m, () => `description: ${JSON.stringify(description)}`);
+  write(root, path, changed);
+}
+
+test('allows alternative bilingual discovery cues for both Skills', (t) => {
+  const root = fixture(t);
+  setDescription(root, 'ai-project-maintainer',
+    '排查现有代码并接续未完成的工作。Troubleshoot existing code. Use the bootstrapper for new projects.');
+  setDescription(root, 'ai-project-bootstrapper',
+    '搭建全新应用。Scaffold a standalone service. Route existing code to the maintainer.');
+  const result = verify(root);
+  assert.equal(result.status, 0, result.output);
+});
+
+test('generic descriptions fail even when the body and when_to_use contain discovery cues', (t) => {
+  const root = fixture(t);
+  for (const name of skillNames) setDescription(root, name, 'Generic.');
+  const result = verify(root);
+  assert.equal(result.status, 1, result.output);
+  for (const name of skillNames) assert.ok(result.output.includes(`${name}: missing discovery cues`), result.output);
+});
+
+test('detects a lost continuation cue and a creation cue beyond the discovery window', (t) => {
+  const root = fixture(t);
+  setDescription(root, 'ai-project-maintainer', '维护现有软件。Fix regressions. Use the bootstrapper for new projects.');
+  setDescription(root, 'ai-project-bootstrapper',
+    `创建独立项目。已有项目交给维护者。${'说明'.repeat(125)} Build a new application.`);
+  const result = verify(root);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /ai-project-maintainer: missing discovery cues.*continuation/);
+  assert.match(result.output, /ai-project-bootstrapper: missing discovery cues.*English creation/);
+});
+
+test('an existing reference mentioned without a link is unreachable from the entry point', (t) => {
+  const root = fixture(t);
+  const path = 'skills/ai-project-maintainer/SKILL.md';
+  const original = readFileSync(join(root, path), 'utf8');
+  const withoutLink = original.replaceAll(/\[[^\]\r\n]+\]\(references\/documentation-migration\.md\)/g,
+    'documentation-migration.md');
+  assert.notEqual(withoutLink, original);
+  write(root, path, withoutLink);
+  const result = verify(root);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /missing direct link from SKILL\.md to references\/documentation-migration\.md/);
+});
+
+test('rejects an inverted bootstrapper default or a duplicate tier row', (t) => {
+  const root = fixture(t);
+  const path = 'skills/ai-project-bootstrapper/SKILL.md';
+  const original = readFileSync(join(root, path), 'utf8');
+  const standard = /^\| `STANDARD` \| [^\r\n]+/m.exec(original)?.[0];
+  const durable = /^\| `DURABLE` \| [^\r\n]+/m.exec(original)?.[0];
+  assert.ok(standard && durable);
+  for (const change of [
+    original.replace(standard, standard.replace('需明确要求', '默认')).replace(durable, durable.replace('默认', '需明确要求')),
+    original.replace(durable, `${durable}\n${durable}`)
+  ]) {
+    assert.notEqual(change, original);
+    write(root, path, change);
+    const result = verify(root);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /bootstrapper tier table/);
+  }
+});
+
+test('rejects evaluation prompts that share a case ID', (t) => {
+  const root = fixture(t);
+  const path = 'evals/prompts.md';
+  const original = readFileSync(join(root, path), 'utf8');
+  const duplicate = original.replace(/^## 2\./m, '## 1.');
+  assert.notEqual(duplicate, original);
+  write(root, path, duplicate);
+  const result = verify(root);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /duplicate evaluation case ID: 1/);
 });
 
 test('requirements drift fails without rewriting files, and explicit sync repairs both copies', (t) => {

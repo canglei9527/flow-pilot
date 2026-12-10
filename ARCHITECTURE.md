@@ -14,16 +14,16 @@
 | `.claude-plugin/plugin.json` | Claude 插件元数据、能力和 Skill 路径 |
 | `.codex-plugin/plugin.json` | Codex 插件元数据、能力和 Skill 路径 |
 | `docs/installation.md` | 一条命令、插件、手工后备安装及更新卸载说明 |
-| `skills/ai-project-maintainer/SKILL.md` | 已有项目的 READ_ONLY、NORMAL_CHANGE、STRUCTURAL_CHANGE、外部动作分流和新增功能需求门 |
-| `skills/ai-project-maintainer/references/fast-path.md` | 只读分析、普通修改、最小读取和大文件 Bug 修复路径 |
+| `skills/ai-project-maintainer/SKILL.md` | 已有项目的只读、普通、结构和外部动作分流，链接对应参考 |
+| `skills/ai-project-maintainer/references/fast-path.md` | 局部调查、普通修复、续作、阶段依赖和大文件维护检查 |
 | `skills/ai-project-maintainer/references/documentation-migration.md` | 明确命令触发的全项目 Markdown 整理、目录复用、引用修复和幂等验证 |
 | `skills/ai-project-maintainer/references/structural-change.md` | 已授权结构变更的基线、迁移表、兼容与完成状态 |
-| `skills/ai-project-maintainer/references/verification-and-safety.md` | 授权、秘密、依赖、验证证据和实时项目安全边界 |
-| `skills/ai-project-bootstrapper/SKILL.md` | 新项目分流、需求澄清门、MICRO/STANDARD/DURABLE 档位和最短创建闭环 |
-| `skills/ai-project-bootstrapper/references/workflow.md` | 三档新项目的最小工作流和当前记录门槛 |
+| `skills/ai-project-maintainer/references/verification-and-safety.md` | 授权、维护记录位置、验证依赖顺序和实时项目边界 |
+| `skills/ai-project-bootstrapper/SKILL.md` | 独立新建的分流和唯一档位选择表 |
+| `skills/ai-project-bootstrapper/references/workflow.md` | 按入口选择的档位交付项目和维护文档位置 |
 | `skills/ai-project-bootstrapper/references/navigation-and-budgets.md` | 导航价值、索引格式、新鲜度检查、审查阈值、严格治理门和唯一所有权 |
 | `skills/ai-project-bootstrapper/references/verification-and-exceptions.md` | 验证状态、具名例外和 TMS320/CCS 实时约束 |
-| `skills/shared/requirements-dialogue.md` | 需求澄清的唯一编辑源；定义三种模式、已有选择复用和授权边界，不作为运行时跨目录依赖 |
+| `skills/shared/requirements-dialogue.md` | 需求沟通的唯一编辑源，定义直接执行、关键补问、主动问卷及已有选择的复用 |
 | `skills/*/references/requirements-dialogue.md` | 随每个 Skill 分发的本地参考副本，由同步脚本维护，单独安装不依赖兄弟目录 |
 | `docs/history/v2-migration-notes.md` | V2 重构的历史迁移证据和行为变更记录（仅供参考） |
 | `examples/minimal-project/` | 与语言无关的项目文档示例，不包含真实业务代码 |
@@ -32,8 +32,8 @@
 | `scripts/tests/index-health.test.mjs` | 索引健康检查的路径提取、真实路径边界、提交兼容、CLI 退出状态和旧索引兼容回归测试 |
 | `evals/prompts.md` | 触发和行为评估用的真实提示 |
 | `evals/rubric.md` | 评估结果的通过标准和常见失败模式 |
-| `scripts/verify-skill-repo.mjs` | 检查文件、frontmatter、引用和仓库边界 |
-| `scripts/skill-integrity.mjs` | 递归检查 Skill 运行时引用的真实路径边界；区分 Git 分发文件与本地忽略文件，支持无 Git 的源码归档 |
+| `scripts/verify-skill-repo.mjs` | 检查文件、frontmatter、档位表、评估编号、引用和仓库边界 |
+| `scripts/skill-integrity.mjs` | 按同义词组检查发现描述，验证入口直达的参考和递归引用边界，支持 Git 工作区与源码归档 |
 | `scripts/sync-skill-references.mjs` | 默认只读检查需求参考副本；`--write` 从唯一源同步两个分发副本 |
 | `scripts/tests/skill-integrity.test.mjs` | 隔离源码归档、Git 会话边界、缺失文件诊断、副本同步和单 Skill 分发回归 |
 | `scripts/release.mjs` | 发布 CLI 编排：dry-run、版本准备、验证、提交、推送、tag 和 Release 阶段 |
@@ -43,8 +43,8 @@
 | `scripts/release-github.mjs` | 认证的 `gh` Release 查询、创建和传播轮询 |
 | `scripts/tests/release.test.mjs` | 发布模块的离线行为测试 |
 | `scripts/INDEX.md` | 发布与验证脚本的任务路由和最小读取路径 |
-| `scripts/skill-frontmatter.mjs` | 解析仓库限定的无依赖 frontmatter 子集，拒绝未引用冒号和额外字段 |
-| `scripts/tests/skill-frontmatter.test.mjs` | frontmatter 合法、CRLF、非法冒号、重复/额外字段的回归测试 |
+| `scripts/skill-frontmatter.mjs` | 解析仓库的 YAML 子集，分发校验要求标准 `metadata` 映射，发版工具兼容旧字段 |
+| `scripts/tests/skill-frontmatter.test.mjs` | 旧格式读取、嵌套元数据、CRLF、重复字段和非法结构回归 |
 | `README.md` | 安装、触发场景、验证和贡献入口 |
 | `CONTRIBUTING.md` | 修改 Skill、运行评估和提交变更的规则 |
 | `AGENTS.md` | 本仓库自身的维护边界 |
@@ -57,12 +57,12 @@
 ```text
 用户请求
   -> 任务分流门
-       -> 有现有项目证据 -> ai-project-maintainer
-            -> 新增/扩展功能 -> 需求澄清门（三选一） -> READ_ONLY / NORMAL_CHANGE / STRUCTURAL_CHANGE
+       -> 操作目标是现有实现 -> ai-project-maintainer
+            -> 新增/扩展功能 -> 按需澄清 -> NORMAL_CHANGE 或已授权结构路径
             -> 其他维护请求 -> READ_ONLY / NORMAL_CHANGE / STRUCTURAL_CHANGE
        -> 独立程序/服务/路由器/CLI/自动化需求 -> ai-project-bootstrapper
-            -> 需求澄清门（三选一） -> MICRO / STANDARD / DURABLE
-       -> 无法判断 -> 只询问一次，不扫描、不创建文件
+            -> 按需澄清 -> 从入口档位表选 MICRO / STANDARD / DURABLE
+       -> 浅层目标证据后仍无法判断 -> 补问关键歧义
 
 安装器/插件客户端
   -> `.claude-plugin/`、`.codex-plugin/` 或 `npx skills`
@@ -87,9 +87,9 @@
        -> 代码、测试和分层验证
 ```
 
-两个 Skill 可以先后使用：bootstrapper 负责建立边界，maintainer 负责后续局部维护。维护 Skill 不强制 bootstrapper 生成的文件名；它会识别项目的等价文档并遵循现有约定。
+bootstrapper 建立项目边界，maintainer 接续既有实现和记录。普通维护遵循已有文档约定，只有记录需要新增且没有现成位置时才用 `文档/`。
 
-需求模式沿用同一任务的已有选择；只有尚未选择时才提供三选一。选择直接执行不扩大文件或外部操作授权。维护者普通 Bug 修复不以前置补建索引为条件；MICRO 单文件工具默认不创建文档目录。共享源通过 `sync-skill-references.mjs --write` 同步为两个本地参考，验证器检查副本一致及递归引用闭包。
+需求沟通沿用同一任务的已有选择。信息足够时直接开始，关键歧义才补问。共享源通过 `sync-skill-references.mjs --write` 同步为两个本地参考。验证器检查副本、引用、档位表的选择列和评估编号。自然语言行为由 `evals/` 场景评估。
 
 ## 发布调用关系
 
@@ -114,14 +114,14 @@ release.mjs
 - 输入：已有项目中的维护请求，以及可选的文件、函数、复现步骤、错误和期望行为。
 - 导入场景：先做浅层项目地图并询问是否整理；未获明确同意不移动文件；同意后执行整理前基线、分批迁移和整理后回归验证。
 - 输出：最小代码或文档变更、验证结果、根因说明，以及仅在有导航或历史价值时更新的记录；结构任务还需报告批准范围、职责迁移、旧实现删除和完成状态。
-- 重要约束：不猜测缺失上下文，不宣称未验证的修复，不破坏用户未提交修改；普通大文件 Bug 不因行数被迫重构。新增功能先进入需求澄清门，并同步更新相关架构文档；问卷摘要确认是需求门，不调用或替代 IDE 计划模式。
-- 文档整理：只有明确“整理维护文档”等命令才进入全项目迁移路径；优先复用 `文档/`、`docs/` 或 `documentation/`，老项目迁移后修复引用并保证幂等，后续维护文档写入选定目录。
+- 重要约束：保留用户改动，大文件 Bug 可聚焦修复。先核对续作的现状及证据，按真实依赖验证。新增功能同步受影响的架构与路由，普通 Bug 仅按项目约定补已确认缺陷记录或修正错误路由。
+- 文档整理按明确的迁移请求执行。采用指定目标，没有指定时复用已有文档位置。迁移后检查引用和幂等性，后续维护文档写入选定目录。
 
 ### `ai-project-bootstrapper`
 
 - 输入：项目目标、核心功能、技术偏好、运行环境和验收标准。
 - 输出：按 `MICRO`、`STANDARD` 或 `DURABLE` 档位建立的独立项目、最小垂直切片、必要文档/记录、测试和启动/验证说明。
-- 重要约束：先选择或创建独立项目根目录；源码、测试、配置、文档和资产都放在该目录内，不散落到父级工作区；不为 MICRO 自动生成完整治理树。新项目先进入需求澄清门；`完全不问` 允许在当前工作区内直接完成实现和验证，但不主动制造 IDE 计划审批。
+- 重要约束：独立项目的交付限于目标根目录。默认 `DURABLE`，特定明确需求使用 `STANDARD` 或 `MICRO`。需求沟通与客户端计划权限各自生效。
 
 ## 后续维护最小上下文
 

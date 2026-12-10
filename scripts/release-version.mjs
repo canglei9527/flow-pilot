@@ -31,12 +31,16 @@ function changelogHeading(version) {
 }
 
 function updateSkillVersion(text, version) {
-  const { metadata } = parseSkillDocument(text);
+  const { metadata, body } = parseSkillDocument(text);
   if (!metadata.version) throw new Error('Skill version metadata is missing');
   parseVersion(metadata.version);
-  const frontmatter = text.match(/^---\r?\n[\s\S]*?\r?\n---/)[0];
-  const updated = frontmatter.replace(/^(version:[ \t]*["']?)\d+\.\d+\.\d+/m, `$1${version}`);
-  return updated + text.slice(frontmatter.length);
+  const frontmatter = text.slice(0, text.length - body.length);
+  const updated = frontmatter.replace(
+    /^((?: {2})?version[ \t]*:[ \t]*)([^\r\n]+?)([ \t]*)(?=\r?$)/m,
+    (_, prefix, current, trailing) => prefix + (current.startsWith('"') ? JSON.stringify(version) : version) + trailing
+  );
+  if (updated === frontmatter && metadata.version !== version) throw new Error('Skill version could not be updated');
+  return updated + body;
 }
 
 function formatReleaseNotes(notes) {

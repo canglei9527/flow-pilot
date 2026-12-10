@@ -1,25 +1,62 @@
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const ALLOWED_KEYS = new Set(['name', 'version', 'description', 'when_to_use', 'license', 'metadata']);
+const STANDARD_KEYS = new Set(['name', 'description', 'license', 'metadata']);
+const LEGACY_RELEASE_KEYS = ['version', 'when_to_use'];
 
-export function parseSkillDocument(text) {
+function readQuotedString(rawValue, key) {
+  if (!rawValue.startsWith('"') || !rawValue.endsWith('"')) {
+    throw new Error(`${key} must be a JSON-quoted YAML string`);
+  }
+  try {
+    return JSON.parse(rawValue);
+  } catch (error) {
+    throw new Error(`${key} is not a valid quoted string: ${error.message}`);
+  }
+}
+
+// Parse the repository's YAML subset. Legacy release tooling can also read old headers.
+export function parseSkillDocument(text, { allowLegacy = true } = {}) {
   if (typeof text !== 'string') throw new TypeError('Skill document must be text');
 
   const match = text.match(FRONTMATTER);
   if (!match) throw new Error('YAML frontmatter missing');
 
   const metadata = {};
+  let mapping = null;
   for (const [index, line] of match[1].split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
+
+    const nested = /^\s/.test(line);
+    if (nested && (!mapping || !/^ {2}\S/.test(line))) {
+      throw new Error(`invalid frontmatter indentation on line ${index + 1}`);
+    }
+    if (!nested) mapping = null;
 
     const separator = line.indexOf(':');
     if (separator < 1) throw new Error(`frontmatter line ${index + 1} is malformed`);
 
     const key = line.slice(0, separator).trim();
     const rawValue = line.slice(separator + 1).trim();
-    if (!ALLOWED_KEYS.has(key)) throw new Error(`unsupported frontmatter key: ${key}`);
-    if (Object.hasOwn(metadata, key)) throw new Error(`duplicate frontmatter key: ${key}`);
+    const target = nested ? mapping : metadata;
+    if (nested) {
+      if (!/^[a-zA-Z0-9][\w-]*$/.test(key)) throw new Error(`invalid metadata key: ${key}`);
+      if (Object.hasOwn(target, key)) throw new Error(`duplicate metadata key: ${key}`);
+    } else {
+      if (!STANDARD_KEYS.has(key) && !(allowLegacy && LEGACY_RELEASE_KEYS.includes(key))) {
+        throw new Error(`unsupported frontmatter key: ${key}`);
+      }
+      if (Object.hasOwn(target, key)) throw new Error(`duplicate frontmatter key: ${key}`);
+    }
 
-    if (key === 'name') {
+    if (!nested && key === 'metadata') {
+      if (rawValue === '') {
+        mapping = {};
+        metadata.metadata = mapping;
+        continue;
+      }
+      if (!allowLegacy) throw new Error('metadata must contain a mapping');
+    }
+
+    if (!nested && key === 'name') {
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(rawValue)) {
         throw new Error('name must use lower-case hyphen-case');
       }
@@ -27,41 +64,29 @@ export function parseSkillDocument(text) {
       continue;
     }
 
-    if (key === 'version') {
-      const ver = rawValue.startsWith('"') && rawValue.endsWith('"')
-        ? JSON.parse(rawValue)
-        : rawValue;
-      if (!/^\d+\.\d+\.\d+$/.test(ver)) {
-        throw new Error('version must be a semver string like "1.2.3"');
-      }
-      metadata.version = ver;
-      continue;
+    const legacyUnquotedVersion = !nested && key === 'version' && !rawValue.startsWith('"');
+    const value = legacyUnquotedVersion ? rawValue : readQuotedString(rawValue, key);
+    if (key === 'version' && !/^\d+\.\d+\.\d+$/.test(value)) {
+      throw new Error('version must be a semver string like "1.2.3"');
     }
-
-    // All other fields (description, when_to_use, license, metadata) must be JSON-quoted strings
-    if (!rawValue.startsWith('"') || !rawValue.endsWith('"')) {
-      throw new Error(`${key} must be a JSON-quoted YAML string`);
+    if ((key === 'description' || key === 'when_to_use') && !value.trim()) {
+      throw new Error(`${key} must be a non-empty string`);
     }
-
-    let value;
-    try {
-      value = JSON.parse(rawValue);
-    } catch (error) {
-      throw new Error(`${key} is not a valid quoted string: ${error.message}`);
-    }
-    
-    if (key === 'description' || key === 'when_to_use') {
-      if (typeof value !== 'string' || !value.trim()) {
-        throw new Error(`${key} must be a non-empty string`);
-      }
-    }
-    
-    metadata[key] = value;
+    target[key] = value;
   }
 
-  for (const key of ALLOWED_KEYS) {
-    if (['version', 'when_to_use', 'license', 'metadata'].includes(key)) continue; // optional fields
+  for (const key of ['name', 'description']) {
     if (!Object.hasOwn(metadata, key)) throw new Error(`frontmatter ${key} missing`);
+  }
+
+  const custom = metadata.metadata;
+  if (custom && typeof custom === 'object') {
+    if (Object.keys(custom).length === 0) throw new Error('metadata must contain a mapping');
+    for (const key of LEGACY_RELEASE_KEYS) {
+      if (!Object.hasOwn(custom, key)) continue;
+      if (Object.hasOwn(metadata, key)) throw new Error(`duplicate release metadata: ${key}`);
+      metadata[key] = custom[key];
+    }
   }
 
   return { metadata, body: text.slice(match[0].length) };

@@ -17,8 +17,8 @@ function metadata() {
     changelog: '# 变更记录\n\n## 0.4.0 - 2026-08-06\n\n- Existing release.\n',
     readme: '# Project\n\n## 版本历史\n\n### v0.4.0 — 2026-08-06\n\nExisting history.\n',
     skills: {
-      maintainer: '---\nname: ai-project-maintainer\nversion: "0.4.0"\ndescription: "Maintainer"\n---\n\n# Maintainer\n',
-      bootstrapper: '---\nname: ai-project-bootstrapper\nversion: "0.4.0"\ndescription: "Bootstrapper"\n---\n\n# Bootstrapper\n'
+      maintainer: '---\nname: ai-project-maintainer\ndescription: "Maintainer"\nmetadata:\n  version: "0.4.0"\n  when_to_use: "Existing projects"\n---\n\n# Maintainer\n',
+      bootstrapper: '---\nname: ai-project-bootstrapper\ndescription: "Bootstrapper"\nmetadata:\n  version: "0.4.0"\n  when_to_use: "New projects"\n---\n\n# Bootstrapper\n'
     }
   };
 }
@@ -45,15 +45,23 @@ test('prepares all version metadata and changelog section', () => {
   assert.throws(() => prepareReleaseMetadata(metadata(), '0.4.0', 'Noop', '2026-08-06'), /newer/);
 });
 
-test('preserves Skill text and rejects missing version metadata', () => {
+test('updates nested versions while preserving CRLF and other Skill text', () => {
   const input = metadata();
+  input.skills.bootstrapper += '\nversion: "0.4.0" appears in this example.\n';
   input.skills.bootstrapper = input.skills.bootstrapper.replaceAll('\n', '\r\n');
   const updates = prepareReleaseMetadata(input, '0.5.0', 'Test', '2026-09-05');
   for (const [name, text] of Object.entries(input.skills)) {
-    assert.equal(updates[`skills/ai-project-${name}/SKILL.md`], text.replace('0.4.0', '0.5.0'));
+    assert.equal(updates[`skills/ai-project-${name}/SKILL.md`], text.replace('  version: "0.4.0"', '  version: "0.5.0"'));
   }
-  input.skills.maintainer = input.skills.maintainer.replace('version: "0.4.0"\n', '');
+  input.skills.maintainer = input.skills.maintainer.replace('  version: "0.4.0"\n', '');
   assert.throws(() => prepareReleaseMetadata(input, '0.5.0', 'Test', '2026-09-05'), /version metadata is missing/);
+});
+
+test('can still update a legacy version without rewriting its frontmatter', () => {
+  const input = metadata();
+  input.skills.maintainer = '---\nname: ai-project-maintainer\nversion: 0.4.0\ndescription: "Maintainer"\n---\n';
+  const updates = prepareReleaseMetadata(input, '0.5.0', 'Test', '2026-09-05');
+  assert.equal(updates['skills/ai-project-maintainer/SKILL.md'], input.skills.maintainer.replace('0.4.0', '0.5.0'));
 });
 
 test('prepends README version history without changing older content or line endings', () => {
