@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { applyReleaseMetadata, parseVersion, prepareReleaseMetadata, readReleaseMetadata } from '../release-version.mjs';
 import { parseSkillDocument } from '../skill-frontmatter.mjs';
+import { inspectSkillDescription } from '../skill-integrity.mjs';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const skillNames = ['ai-project-maintainer', 'ai-project-bootstrapper'];
@@ -190,6 +191,36 @@ test('allows alternative bilingual discovery cues for both Skills', (t) => {
     '搭建全新应用。Scaffold a standalone service. Route existing code to the maintainer.');
   const result = verify(root);
   assert.equal(result.status, 0, result.output);
+});
+
+test('negating the intended task does not qualify either Skill for discovery', (t) => {
+  const root = fixture(t);
+  setDescription(root, 'ai-project-maintainer',
+    '请勿维护或继续已有项目。Never fix existing projects. Create new standalone projects.');
+  setDescription(root, 'ai-project-bootstrapper',
+    '不要创建项目。Never build new projects. Fix existing code.');
+  const result = verify(root);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /ai-project-maintainer: missing discovery cues.*Chinese maintenance.*English maintenance/);
+  assert.match(result.output, /ai-project-bootstrapper: missing discovery cues.*Chinese creation.*English creation/);
+});
+
+test('distinguishes exclusions and handoffs from positive uses within the discovery budget', () => {
+  const check = (name, text) => inspectSkillDescription('ai-project-' + name, text);
+  for (const [name, valid] of [
+    ['maintainer', '无需路径即可修正已有实现并接着做。Review code, not new projects.'],
+    ['bootstrapper', '从零搭建独立应用，已有代码交给维护者。Build standalone applications.'],
+    ['maintainer', '不用于新建项目。接续排查回归。Diagnose regressions without a file path.'],
+    ['bootstrapper', '新建项目。Build from scratch, not for existing code, use the maintainer.'],
+    ['bootstrapper', 'Do not modify existing code. 新建独立服务。Create a new service.']
+  ]) assert.deepEqual(check(name, valid), [], valid);
+  for (const [name, invalid, missing] of [
+    ['maintainer', '修复已有代码。请勿继续旧任务。Fix bugs. Not for new projects.', 'continuation'],
+    ['bootstrapper', '新建独立服务。Do not create or build new apps. Existing code goes to the maintainer.', 'English creation'],
+    ['maintainer', '维护并继续已有工作。Fix bugs. Create new standalone projects too.', 'new project boundary'],
+    ['maintainer', '维护并继续已有工作。Fix bugs. Never use the bootstrapper for new projects.', 'new project boundary'],
+    ['bootstrapper', '新建独立服务。Build new apps. Route existing code to the bootstrapper.', 'existing project boundary']
+  ]) assert.ok(check(name, invalid).some(message => message.includes(missing)), invalid);
 });
 
 test('generic descriptions fail even when the body and when_to_use contain discovery cues', (t) => {

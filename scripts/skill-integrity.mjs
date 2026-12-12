@@ -14,21 +14,55 @@ const discoveryCues = {
   'ai-project-maintainer': {
     'Chinese maintenance': /维护|修复|修正|排查|调试|诊断|回归|审查|故障|报错|缺陷|修好/,
     'English maintenance': /\b(?:fix(?:es|ing)?|bugs?|debug\w*|troubleshoot\w*|review\w*|diagnos\w*|maintain\w*|maintenance|regressions?)\b/i,
-    'continuation': /继续|接续|接着|接手|未完成|续作|收尾|\b(?:resume|continue|unfinished|pick up)\b/i,
-    'new project boundary': /独立项目|新建项目|从零|初始化器|\b(?:bootstrapper|standalone|new projects?|from scratch)\b/i
+    'continuation': /继续|接续|接着|接手|未完成|续作|收尾|\b(?:resume|continue|unfinished|pick up)\b/i
   },
   'ai-project-bootstrapper': {
     'Chinese creation': /创建|新建|搭建|开发|从零|初始化|构建|全新/,
-    'English creation': /\b(?:creat(?:e|ing|ion)|build(?:ing)?|scaffold\w*|initiali[sz]\w*|bootstrap\w*|start(?:ing)?)\b/i,
-    'existing project boundary': /(?:已有|现有)(?:实现|代码|项目|仓库)|维护者|\b(?:existing|maintainer)\b/i
+    'English creation': /\b(?:creat(?:e|ing|ion)|build(?:ing)?|scaffold\w*|initiali[sz]\w*|bootstrap(?:ping)?|start(?:ing)?)\b/i
   }
 };
 
+// A second task mentioned as another capability is not a routing boundary.
+// Recognize explicit exclusions and handoffs, not arbitrary natural language.
+const boundaries = {
+  'ai-project-maintainer': {
+    label: 'new project boundary',
+    task: /独立项目|新建项目|从零|\b(?:standalone|new projects?|from scratch)\b/i,
+    recipient: /初始化器|\bbootstrapper\b/i
+  },
+  'ai-project-bootstrapper': {
+    label: 'existing project boundary',
+    task: /(?:已有|现有)(?:实现|代码|项目|仓库)|修复|\b(?:existing|bug fixes?)\b/i,
+    recipient: /维护者|\bmaintainer\b/i
+  }
+};
+const exclusion = /请勿|切勿|禁止|排除|不(?:要|得|适合|适用|用于|处理|支持|负责|应|做|修复|维护|创建|新建|继续)|\b(?:not(?!\s+(?:only|just)\b)|never|don['’]t|doesn['’]t|avoid|except|excludes?)\b/i;
+
 export function inspectSkillDescription(name, description) {
   const prefix = Array.from(description).slice(0, discoveryWindow).join('');
+  const boundary = boundaries[name];
+  const uses = [];
+  let separated = false;
+  for (const sentence of prefix.split(/[。！？.!?；;\r\n]+/)) {
+    const denied = sentence.search(exclusion);
+    const positive = denied < 0 ? sentence : sentence.slice(0, denied);
+    // A following clause may name the correct alternative: “not for X, use Y”.
+    const [negative] = sentence.slice(positive.length).split(/[,，]/, 1);
+    if (boundary.task.test(negative) && !boundary.recipient.test(negative)) separated = true;
+    if (boundary.recipient.test(positive) && boundary.task.test(positive)) {
+      separated = true;
+      // Preserve the local task in “创建独立应用，已有代码交给维护者”.
+      for (const part of positive.split(/[,，]/)) {
+        if (!boundary.task.test(part) && !boundary.recipient.test(part)) uses.push(part);
+      }
+    } else {
+      uses.push(positive);
+    }
+  }
   const missing = Object.entries(discoveryCues[name])
-    .filter(([, pattern]) => !pattern.test(prefix))
+    .filter(([, pattern]) => !uses.some(use => pattern.test(use)))
     .map(([label]) => label);
+  if (!separated) missing.push(boundary.label);
   return missing.length
     ? [`${name}: missing discovery cues in first ${discoveryWindow} characters: ${missing.join(', ')}`]
     : [];

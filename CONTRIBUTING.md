@@ -13,7 +13,7 @@
 - 保持 frontmatter 的 `name` 与目录名一致。
 - frontmatter 使用顶层 `name` 和 `description`。在 `metadata` 下用两空格缩进保存 `version` 和 `when_to_use`，值使用双引号。发布工具管理 `metadata.version`，仓库采用的 YAML 子集见 `scripts/skill-frontmatter.mjs`。
 - `description` 要同时说明触发场景和 Skill 要完成的工作；不要只写抽象口号。
-- 在 `description` 的前 249 个字符内写清主要中英文用途和分流边界，维护者还要说明续作。仓库校验按同义词组检查这项历史兼容预算。用 `evals/` 的场景验证实际触发，遇到合理的新表述时补充对应词组和回归样例。
+- 在 `description` 的前 249 个字符内写清主要中英文用途和分流边界，维护者还要说明续作。仓库校验在这项历史兼容预算内寻找正向用途，另一类任务应明确排除或转交给对应 Skill。避免把用途只写在否定句中。用 `evals/` 的场景验证实际触发，遇到合理的新表述时补充对应词组和回归样例。
 - 需求流程只编辑 `skills/shared/requirements-dialogue.md`，再运行 `node scripts/sync-skill-references.mjs --write` 同步到两个 Skill 的本地参考。运行时不得依赖兄弟 Skill 或仓库根文件；校验器会递归检查引用，并拒绝副本漂移。
 - 正文优先写执行顺序和决策边界，具体表格和长模板放到 `references/`。
 - 每个 Skill 必须可单独安装，引用只指向自身目录内的 `references/`，不跨 Skill 取文件。

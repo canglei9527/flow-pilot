@@ -33,7 +33,7 @@
 | `evals/prompts.md` | 触发和行为评估用的真实提示 |
 | `evals/rubric.md` | 评估结果的通过标准和常见失败模式 |
 | `scripts/verify-skill-repo.mjs` | 检查文件、frontmatter、档位表、评估编号、引用和仓库边界 |
-| `scripts/skill-integrity.mjs` | 按同义词组检查发现描述，验证入口直达的参考和递归引用边界，支持 Git 工作区与源码归档 |
+| `scripts/skill-integrity.mjs` | 区分发现描述中的正向用途、明确排除和转交提示，验证入口直达的参考和递归引用边界，支持 Git 工作区与源码归档 |
 | `scripts/sync-skill-references.mjs` | 默认只读检查需求参考副本；`--write` 从唯一源同步两个分发副本 |
 | `scripts/tests/skill-integrity.test.mjs` | 隔离源码归档、Git 会话边界、缺失文件诊断、副本同步和单 Skill 分发回归 |
 | `scripts/release.mjs` | 发布 CLI 编排：dry-run、版本准备、验证、提交、推送、tag 和 Release 阶段 |
@@ -56,7 +56,8 @@
 
 ```text
 用户请求
-  -> 任务分流门
+  -> 结合当前对象、最近任务和授权判断意图
+       -> 非开发操作与一般问答 -> 留在原任务
        -> 操作目标是现有实现 -> ai-project-maintainer
             -> 新增/扩展功能 -> 按需澄清 -> NORMAL_CHANGE 或已授权结构路径
             -> 其他维护请求 -> READ_ONLY / NORMAL_CHANGE / STRUCTURAL_CHANGE
@@ -89,7 +90,7 @@
 
 bootstrapper 建立项目边界，maintainer 接续既有实现和记录。普通维护遵循已有文档约定，只有记录需要新增且没有现成位置时才用 `文档/`。
 
-需求沟通沿用同一任务的已有选择。信息足够时直接开始，关键歧义才补问。共享源通过 `sync-skill-references.mjs --write` 同步为两个本地参考。验证器检查副本、引用、档位表的选择列和评估编号。自然语言行为由 `evals/` 场景评估。
+需求沟通沿用同一任务的已有选择。信息足够时直接开始，关键歧义才补问。共享源通过 `sync-skill-references.mjs --write` 同步为两个本地参考。验证器检查副本、引用、档位表的选择列和评估编号。发现描述仅检查历史窗口中的常见表达，语义和执行行为由 `evals/` 场景评估。续作先复核已有证据与操作结果，区分本地修改、安装和实际环境验证。
 
 ## 发布调用关系
 
